@@ -64,3 +64,20 @@ def test_internal_reference(checker):
     stage.DefinePrim("/Prototype", "Xform")
     stage.DefinePrim("/Asset/Instance", "Xform").GetReferences().AddInternalReference("/Prototype")
     assert issues(checker, stage) == []
+
+
+@pytest.mark.parametrize(("list_name", "arc_type"), [("referenceList", Sdf.Reference), ("payloadList", Sdf.Payload)])
+@pytest.mark.parametrize("operation", ["deletedItems", "orderedItems"])
+def test_nonintroducing_operations_are_not_file_dependencies(checker, tmp_path, list_name, arc_type, operation):
+    stage = Usd.Stage.CreateNew(str(tmp_path / "assembly.usda"))
+    root = stage.DefinePrim("/Asset", "Xform")
+    stage.SetDefaultPrim(root)
+    ops = getattr(stage.GetRootLayer().GetPrimAtPath(root.GetPath()), list_name)
+    setattr(ops, operation, [arc_type("not-introduced.usda")])
+    ops.prependedItems = [arc_type("missing-active.usda")]
+
+    findings = issues(checker, stage)
+    assert len(findings) == 1
+    assert findings[0]["requirement"] == "NP_008"
+    assert "missing-active.usda" in findings[0]["message"]
+    assert findings[0]["at"] == root
